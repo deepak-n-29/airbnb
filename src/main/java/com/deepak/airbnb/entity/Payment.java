@@ -37,4 +37,6 @@ public class Payment {
 
     @OneToOne(fetch = FetchType.LAZY)
     private Booking booking;
+
+
 }

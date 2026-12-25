@@ -15,4 +15,7 @@ public interface RoomService {
 
     void deleteRoomById(Long roomId);
 
+    RoomDto updateRoomById(Long hotelId, Long roomId, RoomDto roomDto);
+
+
 }

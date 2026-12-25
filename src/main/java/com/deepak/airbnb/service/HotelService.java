@@ -17,4 +17,6 @@ public interface HotelService {
 
 
     HotelInfoDto getHotelInfoById(Long hotelId);
+
+    List<HotelDto> getAllHotels();
 }

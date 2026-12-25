@@ -3,6 +3,7 @@ package com.deepak.airbnb.controller;
 import com.deepak.airbnb.dto.RoomDto;
 import com.deepak.airbnb.service.RoomService;
 import lombok.RequiredArgsConstructor;
+import org.apache.coyote.Response;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -39,6 +40,13 @@ public class RoomAdminController {
     public ResponseEntity<Void> deleteRoomById(@PathVariable Long hotelId, @PathVariable Long roomId) {
         roomService.deleteRoomById((roomId));
         return new ResponseEntity<>(HttpStatus.NO_CONTENT);
+    }
+
+    @PutMapping("/{roomId}")
+    public ResponseEntity<RoomDto> updateRoomById(@PathVariable Long hotelId, @PathVariable Long roomId,
+                                                  @RequestBody RoomDto roomDto){
+        return ResponseEntity.ok(roomService.updateRoomById(hotelId, roomId, roomDto));
+
     }
 
 }

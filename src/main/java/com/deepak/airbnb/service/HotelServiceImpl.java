@@ -18,6 +18,9 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.stream.Collectors;
+
+import static com.deepak.airbnb.util.AppUtils.getCurrentUser;
 
 @Service
 @RequiredArgsConstructor
@@ -40,7 +43,7 @@ public class HotelServiceImpl implements HotelService {
         hotel.setOwner(user);
 
         hotel = hotelRepository.save(hotel);
-        log.info("Created a new hotel with ID: {}", hotel.getId());
+        log.info("Created a new hotel with ID: {}", hotelDto.getId());
         return modelMapper.map(hotel, HotelDto.class);
     }
 
@@ -87,7 +90,7 @@ public class HotelServiceImpl implements HotelService {
 
         for(Room room: hotel.getRooms()) {
             inventoryService.deleteAllInventories(room);
-            roomRepository.deleteById(hotel.getId());
+            roomRepository.deleteById(room.getId());
 
         }
         hotelRepository.deleteById(id);
@@ -95,13 +98,15 @@ public class HotelServiceImpl implements HotelService {
 
     @Override
     @Transactional
-    public void activateHotelById(Long id) {
-        log.info("Activating the hotel with ID: {}", id);
-        Hotel hotel = hotelRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException(("Hotel not found with ID: " + id)));
+    public void activateHotelById(Long hotelId) {
+        log.info("Activating the hotel with ID: {}", hotelId);
+
+        Hotel hotel = hotelRepository.findById(hotelId)
+                .orElseThrow(() -> new ResourceNotFoundException("Hotel not found with ID: " + hotelId));
         User user = (User) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+
         if(!user.equals(hotel.getOwner())){
-            throw new UnAuthorizedException("This user does not own this hotel with id: "+id);
+            throw new UnAuthorizedException("This user does not own this hotel with id: "+hotelId);
         }
         hotel.setActive(true);
 
@@ -123,5 +128,16 @@ public class HotelServiceImpl implements HotelService {
                 .toList();
 
         return new HotelInfoDto(modelMapper.map(hotel, HotelDto.class), rooms);
+    }
+
+    @Override
+    public List<HotelDto> getAllHotels() {
+        User user = getCurrentUser();
+        log.info("Getting all hotels for the admin user with ID: {}", user.getId());
+        List<Hotel> hotels = hotelRepository.findByOwner(user);
+
+        return hotels.stream()
+                .map((hotel)-> modelMapper.map(hotel, HotelDto.class))
+                .collect(Collectors.toList());
     }
 }

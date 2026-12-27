@@ -2,7 +2,6 @@ package com.deepak.airbnb.service;
 
 import com.deepak.airbnb.dto.BookingDto;
 import com.deepak.airbnb.dto.BookingRequest;
-import com.deepak.airbnb.dto.GuestDto;
 import com.deepak.airbnb.dto.HotelReportDto;
 import com.deepak.airbnb.entity.*;
 import com.deepak.airbnb.entity.enums.BookingStatus;
@@ -15,14 +14,13 @@ import com.stripe.model.Event;
 import com.stripe.model.Refund;
 import com.stripe.model.checkout.Session;
 import com.stripe.param.RefundCreateParams;
-import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -56,14 +54,15 @@ public class BookingServiceImpl implements BookingService {
     @Override
     @Transactional
     public BookingDto initializeBooking(BookingRequest bookingRequest) {
+
         log.info("Initialising booking for hotel : {}, room: {}, date {}-{}", bookingRequest.getHotelId(),
                 bookingRequest.getRoomId(), bookingRequest.getCheckInDate(), bookingRequest.getCheckOutDate());
 
         Hotel hotel = hotelRepository.findById(bookingRequest.getHotelId()).orElseThrow(() ->
-                new ResourceNotFoundException("Hotel not found with id: " + bookingRequest.getHotelId()));
+                new ResourceNotFoundException("Hotel not found with id: "+bookingRequest.getHotelId()));
 
         Room room = roomRepository.findById(bookingRequest.getRoomId()).orElseThrow(() ->
-                new ResourceNotFoundException("Room not found with id: " + bookingRequest.getRoomId()));
+                new ResourceNotFoundException("Room not found with id: "+bookingRequest.getRoomId()));
 
         List<Inventory> inventoryList = inventoryRepository.findAndLockAvailableInventory(room.getId(),
                 bookingRequest.getCheckInDate(), bookingRequest.getCheckOutDate(), bookingRequest.getRoomsCount());
@@ -81,7 +80,6 @@ public class BookingServiceImpl implements BookingService {
         BigDecimal priceForOneRoom = pricingService.calculateTotalPrice(inventoryList);
         BigDecimal totalPrice = priceForOneRoom.multiply(BigDecimal.valueOf(bookingRequest.getRoomsCount()));
 
-        // Create the Booking
         Booking booking = Booking.builder()
                 .bookingStatus(BookingStatus.RESERVED)
                 .hotel(hotel)
@@ -98,29 +96,30 @@ public class BookingServiceImpl implements BookingService {
     }
 
     @Override
-    @Transactional
-    public BookingDto addGuests(Long bookingId, List<GuestDto> guestDtoList) {
+    @org.springframework.transaction.annotation.Transactional
+    public BookingDto addGuests(Long bookingId, List<Long> guestIdList) {
+
         log.info("Adding guests for booking with id: {}", bookingId);
 
-        Booking booking = bookingRepository.findById(bookingId).orElseThrow(()->
-                new ResourceNotFoundException("Booking not found with id: " + bookingId));
+        Booking booking = bookingRepository.findById(bookingId).orElseThrow(() ->
+                new ResourceNotFoundException("Booking not found with id: "+bookingId));
         User user = getCurrentUser();
 
-        if(!user.equals(booking.getUser())){
-            throw new UnAuthorizedException("Booking does not belong to this user with id: "+ user.getId());
+        if (!user.equals(booking.getUser())) {
+            throw new UnAuthorizedException("Booking does not belong to this user with id: "+user.getId());
         }
 
-        if(hasBookingExpired(booking)){
-            throw new IllegalStateException("Booking has already expired.");
-        }
-        if(booking.getBookingStatus()!=BookingStatus.RESERVED){
-            throw new IllegalStateException("Booking is not under reserved state, cannot add guests.");
+        if (hasBookingExpired(booking)) {
+            throw new IllegalStateException("Booking has already expired");
         }
 
-        for(GuestDto guestDto : guestDtoList){
-            Guest guest = modelMapper.map(guestDto, Guest.class);
-            guest.setUser(user);
-            guest = guestRepository.save(guest);
+        if(booking.getBookingStatus() != BookingStatus.RESERVED) {
+            throw new IllegalStateException("Booking is not under reserved state, cannot add guests");
+        }
+
+        for (Long guestId: guestIdList) {
+            Guest guest = guestRepository.findById(guestId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Guest not found with id: "+guestId));
             booking.getGuests().add(guest);
         }
 
@@ -130,23 +129,22 @@ public class BookingServiceImpl implements BookingService {
     }
 
     @Override
-    @Transactional
+    @org.springframework.transaction.annotation.Transactional
     public String initiatePayments(Long bookingId) {
         Booking booking = bookingRepository.findById(bookingId).orElseThrow(
                 () -> new ResourceNotFoundException("Booking not found with id: "+bookingId)
         );
-
         User user = getCurrentUser();
-        if(!user.equals(booking.getUser())){
+        if (!user.equals(booking.getUser())) {
             throw new UnAuthorizedException("Booking does not belong to this user with id: "+user.getId());
         }
-
-        if(hasBookingExpired(booking)){
+        if (hasBookingExpired(booking)) {
             throw new IllegalStateException("Booking has already expired");
         }
 
         String sessionUrl = checkoutService.getCheckoutSession(booking,
-                frontendUrl+"/payments/success", frontendUrl+"/payments/failure");
+                frontendUrl+"/payments/" +bookingId +"/status",
+                frontendUrl+"/payments/" +bookingId +"/status");
 
         booking.setBookingStatus(BookingStatus.PAYMENTS_PENDING);
         bookingRepository.save(booking);
@@ -155,7 +153,7 @@ public class BookingServiceImpl implements BookingService {
     }
 
     @Override
-    @Transactional
+    @org.springframework.transaction.annotation.Transactional
     public void capturePayment(Event event) {
         if ("checkout.session.completed".equals(event.getType())) {
             Session session = (Session) event.getDataObjectDeserializer().getObject().orElse(null);
@@ -187,13 +185,12 @@ public class BookingServiceImpl implements BookingService {
         Booking booking = bookingRepository.findById(bookingId).orElseThrow(
                 () -> new ResourceNotFoundException("Booking not found with id: "+bookingId)
         );
-
         User user = getCurrentUser();
-        if(!user.equals(booking.getUser())){
+        if (!user.equals(booking.getUser())) {
             throw new UnAuthorizedException("Booking does not belong to this user with id: "+user.getId());
         }
 
-        if(booking.getBookingStatus()!=BookingStatus.CONFIRMED){
+        if(booking.getBookingStatus() != BookingStatus.CONFIRMED) {
             throw new IllegalStateException("Only confirmed bookings can be cancelled");
         }
 
@@ -206,55 +203,57 @@ public class BookingServiceImpl implements BookingService {
         inventoryRepository.cancelBooking(booking.getRoom().getId(), booking.getCheckInDate(),
                 booking.getCheckOutDate(), booking.getRoomsCount());
 
-        try{
+        // handle the refund
+
+        try {
             Session session = Session.retrieve(booking.getPaymentSessionId());
             RefundCreateParams refundParams = RefundCreateParams.builder()
                     .setPaymentIntent(session.getPaymentIntent())
                     .build();
 
             Refund.create(refundParams);
-        }
-        catch (StripeException e){
+        } catch (StripeException e) {
             throw new RuntimeException(e);
         }
-
     }
 
     @Override
-    public String getBookingStatus(Long bookingId) {
+    public BookingStatus getBookingStatus(Long bookingId) {
         Booking booking = bookingRepository.findById(bookingId).orElseThrow(
-                () -> new ResourceNotFoundException("Booking not found with id: "+ bookingId)
+                () -> new ResourceNotFoundException("Booking not found with id: "+bookingId)
         );
         User user = getCurrentUser();
-        if(!user.equals(booking.getUser())){
-            throw new UnAuthorizedException("Booking does not belong to this user with id: "+ user.getId());
+        if (!user.equals(booking.getUser())) {
+            throw new UnAuthorizedException("Booking does not belong to this user with id: "+user.getId());
         }
-        return booking.getBookingStatus().name();
+
+        return booking.getBookingStatus();
     }
 
     @Override
     public List<BookingDto> getAllBookingsByHotelId(Long hotelId) {
-
-        Hotel hotel = hotelRepository.findById(hotelId).orElseThrow(
-                () -> new ResourceNotFoundException("Hotel Not found with ID: "+ hotelId));
+        Hotel hotel = hotelRepository.findById(hotelId).orElseThrow(() -> new ResourceNotFoundException("Hotel not " +
+                "found with ID: "+hotelId));
         User user = getCurrentUser();
 
-        log.info("Getting all bookings for hotel with ID: {}", hotelId);
+        log.info("Getting all booking for the hotel with ID: {}", hotelId);
 
-        if(!user.equals(hotel.getOwner())) throw new AccessDeniedException("You are not the owner of hotel with id: "+ hotelId);
+        if(!user.equals(hotel.getOwner())) throw new AccessDeniedException("You are not the owner of hotel with id: "+hotelId);
 
         List<Booking> bookings = bookingRepository.findByHotel(hotel);
-        return bookings.stream()
-                .map(booking -> modelMapper.map(booking, BookingDto.class))
-                .collect(Collectors.toList());
 
+        return bookings.stream()
+                .map((element) -> modelMapper.map(element, BookingDto.class))
+                .collect(Collectors.toList());
     }
 
     @Override
     public HotelReportDto getHotelReport(Long hotelId, LocalDate startDate, LocalDate endDate) {
-        Hotel hotel = hotelRepository.findById(hotelId).orElseThrow(
-                () -> new ResourceNotFoundException("Hotel Not found with ID: "+ hotelId));
+
+        Hotel hotel = hotelRepository.findById(hotelId).orElseThrow(() -> new ResourceNotFoundException("Hotel not " +
+                "found with ID: "+hotelId));
         User user = getCurrentUser();
+
         log.info("Generating report for hotel with ID: {}", hotelId);
 
         if(!user.equals(hotel.getOwner())) throw new AccessDeniedException("You are not the owner of hotel with id: "+hotelId);
@@ -266,7 +265,7 @@ public class BookingServiceImpl implements BookingService {
 
         Long totalConfirmedBookings = bookings
                 .stream()
-                .filter(booking -> booking.getBookingStatus()==BookingStatus.CONFIRMED)
+                .filter(booking -> booking.getBookingStatus() == BookingStatus.CONFIRMED)
                 .count();
 
         BigDecimal totalRevenueOfConfirmedBookings = bookings.stream()
@@ -290,9 +289,7 @@ public class BookingServiceImpl implements BookingService {
                 .collect(Collectors.toList());
     }
 
-    public boolean hasBookingExpired(Booking booking){
+    public boolean hasBookingExpired(Booking booking) {
         return booking.getCreatedAt().plusMinutes(10).isBefore(LocalDateTime.now());
     }
-
-
 }

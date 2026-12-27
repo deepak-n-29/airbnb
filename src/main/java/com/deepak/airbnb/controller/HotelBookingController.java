@@ -1,8 +1,6 @@
 package com.deepak.airbnb.controller;
 
-import com.deepak.airbnb.dto.BookingDto;
-import com.deepak.airbnb.dto.BookingRequest;
-import com.deepak.airbnb.dto.GuestDto;
+import com.deepak.airbnb.dto.*;
 import com.deepak.airbnb.service.BookingService;
 import io.swagger.v3.oas.annotations.Operation;
 import lombok.AllArgsConstructor;
@@ -28,15 +26,15 @@ public class HotelBookingController {
     @PostMapping("/{bookingId}/addGuests")
     @Operation(summary = "Add guest Ids to the booking", tags = {"Booking Flow"})
     public ResponseEntity<BookingDto> addGuests(@PathVariable Long bookingId,
-                                                @RequestBody List<GuestDto> guestDtoList) {
+                                                @RequestBody List<Long> guestDtoList) {
         return ResponseEntity.ok(bookingService.addGuests(bookingId, guestDtoList));
     }
 
     @PostMapping("/{bookingId}/payments")
     @Operation(summary = "Initiate payments flow for the booking", tags = {"Booking flow"})
-    public ResponseEntity<Map<String, String>> initiatePayment(@PathVariable Long bookingId){
+    public ResponseEntity<BookingPaymentInitResponseDto> initiatePayment(@PathVariable Long bookingId){
         String sessionUrl = bookingService.initiatePayments(bookingId);
-        return ResponseEntity.ok(Map.of("sessionUrl", sessionUrl));
+        return ResponseEntity.ok(new BookingPaymentInitResponseDto(sessionUrl));
     }
 
     @PostMapping("/{bookingId}/cancel")
@@ -46,9 +44,9 @@ public class HotelBookingController {
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/{bookingId}/status")
+    @GetMapping("/{bookingId}/status")
     @Operation(summary = "Check the status of the booking", tags = {"Booking Flow"})
-    public ResponseEntity<Map<String, String>> getBookingStatus(@PathVariable Long bookingId){
-        return ResponseEntity.ok(Map.of("status", bookingService.getBookingStatus(bookingId)));
+    public ResponseEntity<BookingStatusResponseDto> getBookingStatus(@PathVariable Long bookingId) {
+        return ResponseEntity.ok(new BookingStatusResponseDto(bookingService.getBookingStatus(bookingId)));
     }
 }

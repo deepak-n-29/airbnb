@@ -39,3 +39,6 @@ build/
 application-local.properties
 application-local.yml
 .DS_Store
+
+# Local project archives
+/airbnb-project.zip
